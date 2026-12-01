@@ -949,9 +949,19 @@ input::placeholder {
   padding-top: 16px;
 }
 
-.pair-fallback summary {
+.pair-fallback summary,
+.font-guide summary {
   color: var(--muted);
   cursor: pointer;
+}
+
+.font-guide ol {
+  margin: 12px 0 0;
+  padding-inline-start: 24px;
+}
+
+.font-guide li + li {
+  margin-top: 8px;
 }
 
 .copy-row {

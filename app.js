@@ -21,6 +21,8 @@ const dom = {
   uploadHint: document.getElementById("uploadHint"),
   uploadError: document.getElementById("uploadError"),
   uploadSkeleton: document.getElementById("uploadSkeleton"),
+  fontGuide: document.getElementById("fontGuide"),
+  fontStatus: document.getElementById("fontStatus"),
   draftSection: document.getElementById("draftSection"),
   draftStats: document.getElementById("draftStats"),
   draftTitle: document.getElementById("draftTitle"),
@@ -786,13 +788,58 @@ async function checkTransferOnce() {
     renderTransfer();
   }
 }
+
+async function showFontGuide(file, extension) {
+  dom.fontGuide.open = true;
+  let valid = false;
+  let message = "无法识别这个字体，请检查文件类型或重新下载。";
+  try {
+    const header = new DataView(await file.slice(0, 12).arrayBuffer());
+    if (header.byteLength === 12) {
+      const signature = header.getUint32(0);
+      if (extension === "ttc") {
+        const version = header.getUint32(4);
+        const count = header.getUint32(8);
+        valid = signature === 0x74746366 && count > 0 && (
+          (version === 0x00010000 && 12 + count * 4 <= file.size) ||
+          (version === 0x00020000 && 24 + count * 4 <= file.size)
+        );
+      } else {
+        const trueType = signature === 0x00010000 || signature === 0x74727565;
+        const openType = extension === "otf" && signature === 0x4f54544f;
+        const tables = header.getUint16(4);
+        valid = (trueType || openType) && tables > 0 && 12 + tables * 16 <= file.size;
+      }
+    }
+    if (valid) message = `已识别 ${extension.toUpperCase()} 字体「${file.name}」。请按下方步骤安装。`;
+  } catch (error) {
+    message = "无法读取这个字体文件，请重新选择。";
+  }
+  dom.fontStatus.classList.toggle("error", !valid);
+  setLiveMessage(dom.fontStatus, message);
+  dom.fontGuide.scrollIntoView({ block: "nearest" });
+}
+
 async function analyzeFile(file) {
   if (!file || state.analyzing || state.converting || state.sending) return;
+  const font = /\.(ttf|otf|ttc)$/i.exec(file.name);
+  if (font) {
+    state.analyzing = true;
+    renderSendTarget();
+    try {
+      await showFontGuide(file, font[1].toLowerCase());
+    } finally {
+      state.analyzing = false;
+      dom.fileInput.value = "";
+      renderSendTarget();
+    }
+    return;
+  }
   setLiveMessage(dom.uploadError, "");
   const maxSize = state.info ? state.info.max_upload_bytes : null;
   const isTxt = file.name.toLowerCase().endsWith(".txt");
   if (!/\.(txt|epub|mobi)$/i.test(file.name)) {
-    setLiveMessage(dom.uploadError, "请选择 TXT、EPUB 或 MOBI 文件。");
+    setLiveMessage(dom.uploadError, "请选择 TXT、EPUB、MOBI、TTF、OTF 或 TTC 文件。");
     dom.fileInput.value = "";
     return;
   }

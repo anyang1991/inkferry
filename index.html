@@ -63,7 +63,7 @@
             <strong>拖入文件，或点击选择</strong>
             <span>TXT 可预览排版，EPUB 和 MOBI 会先检查格式。</span>
           </button>
-          <input id="fileInput" class="visually-hidden" type="file" accept=".txt,.epub,.mobi,text/plain,application/epub+zip,application/x-mobipocket-ebook" tabindex="-1" aria-hidden="true">
+          <input id="fileInput" class="visually-hidden" type="file" accept=".txt,.epub,.mobi,.ttf,.otf,.ttc,text/plain,application/epub+zip,application/x-mobipocket-ebook" tabindex="-1" aria-hidden="true">
           <div class="encoding-row">
             <label for="encodingSelect">文字编码</label>
             <select id="encodingSelect" aria-describedby="encodingNote">
@@ -83,6 +83,15 @@
             <span class="skeleton line"></span>
             <span class="skeleton short-line"></span>
           </div>
+          <details id="fontGuide" class="font-guide">
+            <summary>用 USB 安装 Kindle 字体</summary>
+            <p id="fontStatus" class="form-message" role="status" hidden></p>
+            <ol class="quiet">
+              <li>用 USB 数据线把 Kindle 接到 Windows 电脑。</li>
+              <li>在文件资源管理器里打开 Kindle，把 TTF、OTF 或 TTC 字体复制到根目录的 <code>fonts</code> 文件夹。</li>
+              <li>安全弹出 Kindle，打开一本书，点「Aa → 字体」选择刚装的字体。</li>
+            </ol>
+          </details>
         </form>
       </section>
 
