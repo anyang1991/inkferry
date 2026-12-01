@@ -20,7 +20,7 @@
 
 ## 用 USB 安装字体
 
-在雁书里选择 TTF、OTF 或 TTC 字体，页面会在本机识别文件头并展开引导。也可以直接展开「用 USB 安装 Kindle 字体」。
+在雁书里选择 TTF、OTF 或 TTC 字体，页面会在本机检查字体目录并展开引导。也可以直接展开「用 USB 安装 Kindle 字体」。
 
 用 USB 数据线把 Kindle 接到 Windows 电脑，在资源管理器里把字体复制到 Kindle 根目录的 `fonts`。安全弹出后，打开一本书，在「Aa → 字体」中选择。[亚马逊自定义字体说明](https://d1ergij2b6wmg5.cloudfront.net/kug/kindle_all_new_paperwhite/v1/en-US/html/kug.html#:~:text=You%20can%20install%20your%20favorite%20fonts)
 

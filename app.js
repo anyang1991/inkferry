@@ -789,28 +789,57 @@ async function checkTransferOnce() {
   }
 }
 
+async function hasFontDirectory(file, offset, allowCff) {
+  const headerEnd = offset + 12;
+  if (headerEnd > file.size) return false;
+  const header = new DataView(await file.slice(offset, headerEnd).arrayBuffer());
+  const signature = header.getUint32(0);
+  const trueType = signature === 0x00010000 || signature === 0x74727565;
+  const cff = allowCff && signature === 0x4f54544f; // OTTO
+  const directoryEnd = headerEnd + header.getUint16(4) * 16;
+  if ((!trueType && !cff) || directoryEnd > file.size) return false;
+
+  const records = new DataView(await file.slice(headerEnd, directoryEnd).arrayBuffer());
+  const required = new Set([0x636d6170, 0x68656164, 0x6e616d65]); // cmap, head, name
+  for (let entry = 0; entry < records.byteLength; entry += 16) {
+    const tableOffset = records.getUint32(entry + 8);
+    const length = records.getUint32(entry + 12);
+    const tableEnd = tableOffset + length;
+    if (tableEnd > file.size) return false;
+    if (length === 0) continue;
+    if (tableOffset < directoryEnd && tableEnd > offset) return false;
+    required.delete(records.getUint32(entry));
+  }
+  return required.size === 0;
+}
+
+async function hasFontStructure(file, extension) {
+  if (extension !== "ttc") return hasFontDirectory(file, 0, extension === "otf");
+  if (file.size < 12) return false;
+  const header = new DataView(await file.slice(0, 12).arrayBuffer());
+  const version = header.getUint32(4);
+  if (header.getUint32(0) !== 0x74746366 || (version !== 0x00010000 && version !== 0x00020000)) return false;
+  const count = header.getUint32(8);
+  const offsetsEnd = 12 + count * 4;
+  const headerEnd = offsetsEnd + (version === 0x00020000 ? 12 : 0);
+  if (count === 0 || headerEnd > file.size) return false;
+
+  for (let start = 12; start < offsetsEnd; start += 4096) {
+    const offsets = new DataView(await file.slice(start, Math.min(start + 4096, offsetsEnd)).arrayBuffer());
+    for (let entry = 0; entry < offsets.byteLength; entry += 4) {
+      const offset = offsets.getUint32(entry);
+      if (offset < headerEnd || !await hasFontDirectory(file, offset, true)) return false;
+    }
+  }
+  return true;
+}
+
 async function showFontGuide(file, extension) {
   dom.fontGuide.open = true;
   let valid = false;
   let message = "无法识别这个字体，请检查文件类型或重新下载。";
   try {
-    const header = new DataView(await file.slice(0, 12).arrayBuffer());
-    if (header.byteLength === 12) {
-      const signature = header.getUint32(0);
-      if (extension === "ttc") {
-        const version = header.getUint32(4);
-        const count = header.getUint32(8);
-        valid = signature === 0x74746366 && count > 0 && (
-          (version === 0x00010000 && 12 + count * 4 <= file.size) ||
-          (version === 0x00020000 && 24 + count * 4 <= file.size)
-        );
-      } else {
-        const trueType = signature === 0x00010000 || signature === 0x74727565;
-        const openType = extension === "otf" && signature === 0x4f54544f;
-        const tables = header.getUint16(4);
-        valid = (trueType || openType) && tables > 0 && 12 + tables * 16 <= file.size;
-      }
-    }
+    valid = await hasFontStructure(file, extension);
     if (valid) message = `已识别 ${extension.toUpperCase()} 字体「${file.name}」。请按下方步骤安装。`;
   } catch (error) {
     message = "无法读取这个字体文件，请重新选择。";
@@ -822,8 +851,11 @@ async function showFontGuide(file, extension) {
 
 async function analyzeFile(file) {
   if (!file || state.analyzing || state.converting || state.sending) return;
+  setLiveMessage(dom.uploadError, "");
+  setLiveMessage(dom.fontStatus, "");
   const font = /\.(ttf|otf|ttc)$/i.exec(file.name);
   if (font) {
+    setLiveMessage(dom.uploadHint, "");
     state.analyzing = true;
     renderSendTarget();
     try {
@@ -835,7 +867,6 @@ async function analyzeFile(file) {
     }
     return;
   }
-  setLiveMessage(dom.uploadError, "");
   const maxSize = state.info ? state.info.max_upload_bytes : null;
   const isTxt = file.name.toLowerCase().endsWith(".txt");
   if (!/\.(txt|epub|mobi)$/i.test(file.name)) {
