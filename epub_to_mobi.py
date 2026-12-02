@@ -4,15 +4,16 @@ from html.parser import HTMLParser
 from io import BytesIO
 from zipfile import ZipFile
 
+from book import chapter_marker, chapter_toc_label
 from ebook_upload import epub_package
 from mobi import build_mobi
 
 
 _TEXT_LIMIT = 12 * 1024 * 1024
 _CHAPTER_LIMIT = 4000
-_HEADINGS = {"h1", "h2"}
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _BLOCKS = _HEADINGS | {
-    "h3", "h4", "h5", "h6", "p", "div", "section", "article", "li", "dt", "dd",
+    "p", "div", "section", "article", "li", "dt", "dd",
     "blockquote", "pre", "br", "hr", "tr", "td", "th", "figcaption",
 }
 _SKIP = {"script", "style", "nav", "svg", "math", "noscript", "template", "iframe"}
@@ -38,7 +39,7 @@ class _TextBlocks(HTMLParser):
             self.in_body = True
         if not self.in_body:
             return
-        if tag in _SKIP:
+        if tag in _SKIP or any(key == "epub:type" and "cover" in (value or "").split() for key, value in attrs):
             self.skipped.append(tag)
         if not self.skipped and tag in _BLOCKS:
             self.flush()
@@ -92,17 +93,22 @@ def epub_to_mobi(data: bytes, title: str) -> bytes:
             paragraphs = []
             for is_heading, text in _read_section(archive, path):
                 if is_heading:
-                    if paragraphs:
-                        chapters.append((heading or f"章节 {len(chapters) + 1}", paragraphs))
+                    if paragraphs or (heading and chapter_marker(text)):
+                        chapters.append((heading, paragraphs))
                         paragraphs = []
                         heading = ""
                     heading = (f"{heading} · {text}" if heading else text)[:180]
                 else:
                     paragraphs.append(text)
-            if paragraphs:
-                chapters.append((heading or f"章节 {len(chapters) + 1}", paragraphs))
+            if paragraphs or heading:
+                chapters.append((heading, paragraphs))
             if len(chapters) > _CHAPTER_LIMIT:
                 raise ValueError("EPUB 章节过多，请拆成几册后再转为 MOBI。")
-        if not chapters:
+        if not any(paragraphs for _, paragraphs in chapters):
             raise ValueError("EPUB 没有可转换的正文，可能是纯图片书。")
-        return build_mobi(title, package.author or "佚名", chapters, "classic")
+        return build_mobi(
+            title, package.author or "佚名",
+            [(heading or f"章节 {number}", paragraphs, chapter_toc_label(heading, number))
+             for number, (heading, paragraphs) in enumerate(chapters, 1)],
+            "classic",
+        )

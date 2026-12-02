@@ -66,9 +66,9 @@ class _ChapterPattern:
 _CHAPTER_PATTERNS = tuple(
     _ChapterPattern(pattern)
     for pattern in (
-        r"第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两俩]+\s*[章节節回话話]",
+        r"第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两俩]+\s*[章节節回话話幕折场場]",
         r"第\s*[0-9０-９〇零一二三四五六七八九十百千万萬两俩]+\s*[卷部篇集]",
-        r"(?:chapter|section)\s+[0-9]+",
+        r"(?:chapter|section|act|scene)\s+(?:[0-9]+|[ivxlcdm]+)\b",
         r"(?:序章|序言|前言|引言|楔子|尾声|尾聲|后记|後記|终章|終章|番外)",
         r"[卷回]\s*[0-9０-９〇零一二三四五六七八九十百千万萬两俩]+\s*(?::|：|—|$)",
     )
@@ -289,6 +289,18 @@ def _chapter_title(line: str, match: re.Match[str], ordinal: int) -> str:
     title = tail_match.group("title").strip() if tail_match else ""
     heading = candidate[: match.end()].strip()
     return f"{heading} {title}".strip() if title else heading or f"第{ordinal}节"
+
+
+def chapter_marker(title: str) -> str | None:
+    """Return a recognized chapter prefix without its subtitle."""
+    match = _looks_like_chapter(title)
+    if match is not None:
+        return " ".join(match.group().rstrip(" :：—").split())
+    return None
+
+
+def chapter_toc_label(title: str, ordinal: int) -> str:
+    return chapter_marker(title) or (f"第{ordinal}节" if title.strip() or ordinal > 1 else "正文")
 
 
 def _has_leading_whitespace(line: str) -> bool:
@@ -638,6 +650,7 @@ def _split_chapter_files(chapters: tuple[Chapter, ...]) -> list[tuple[str, str, 
     section_number = 0
 
     for chapter_number, chapter in enumerate(chapters, 1):
+        label = chapter_toc_label(chapter.title, chapter_number)
         chunks: list[tuple[str, ...]] = []
         current: list[str] = []
         current_size = 1200  # XHTML and stylesheet overhead
@@ -668,7 +681,7 @@ def _split_chapter_files(chapters: tuple[Chapter, ...]) -> list[tuple[str, str, 
                 include_heading=chunk_index == 0,
                 section_index=chunk_index,
             )
-            files.append((file_name, chapter.title or "正文", content, chapter_number))
+            files.append((file_name, label, content, chapter_number))
 
     return files
 
@@ -799,9 +812,10 @@ def build_book(
     return build_mobi(
         _XML_INVALID.sub("", metadata_title),
         _XML_INVALID.sub("", metadata_author),
-        tuple(
-            (chapter.title, tuple(_XML_INVALID.sub("", p) for p in chapter.paragraphs))
-            for chapter in build_chapters
-        ),
+        [
+            (chapter.title, tuple(_XML_INVALID.sub("", p) for p in chapter.paragraphs),
+             chapter_toc_label(chapter.title, number))
+            for number, chapter in enumerate(build_chapters, 1)
+        ],
         normalized_style,
     )

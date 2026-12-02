@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from book import analyze, build_book
+from epub_to_mobi import epub_to_mobi
 from server import DISCOVERY_TTL, LocalServer, Shelf
 
 
@@ -28,6 +29,49 @@ MANUSCRIPT = (
     "第三章里描述的事情已经过去。\n"
     "　　远处传来钟声。\n"
 )
+
+
+def mobi_contents(data):
+    """Read the native NCX index independently of the writer."""
+    record_count, = struct.unpack_from(">H", data, 76)
+    offsets = [struct.unpack_from(">I", data, 78 + i * 8)[0] for i in range(record_count)]
+    offsets.append(len(data))
+    records = [data[start:end] for start, end in zip(offsets, offsets[1:])]
+    index_record, = struct.unpack_from(">I", records[0], 244)
+    primary = records[index_record]
+    assert primary[:4] == b"INDX" and primary[192:196] == b"TAGX"
+    group_count, = struct.unpack_from(">I", primary, 24)
+    label_count, = struct.unpack_from(">I", primary, 52)
+    label_start = index_record + group_count + 1
+
+    def integer(record, offset):
+        value = 0
+        while True:
+            octet = record[offset]
+            value = (value << 7) + (octet & 0x7f)
+            offset += 1
+            if octet & 0x80:
+                return value, offset
+
+    contents = []
+    for group in records[index_record + 1:label_start]:
+        assert group[:4] == b"INDX"
+        idxt, entries = struct.unpack_from(">II", group, 20)
+        assert group[idxt:idxt + 4] == b"IDXT"
+        for offset in struct.unpack_from(f">{entries}H", group, idxt + 4):
+            cursor = offset + 1 + group[offset]
+            assert group[cursor] == 15
+            start, cursor = integer(group, cursor + 1)
+            length, cursor = integer(group, cursor)
+            label, cursor = integer(group, cursor)
+            depth, _ = integer(group, cursor)
+            assert depth == 0
+            record, position = divmod(label, 65536)
+            assert record < label_count
+            strings = records[label_start + record]
+            size, position = integer(strings, position)
+            contents.append((start, length, strings[position:position + size].decode()))
+    return contents, group_count, label_count
 
 
 class ConversionTests(unittest.TestCase):
@@ -63,7 +107,8 @@ class ConversionTests(unittest.TestCase):
                         if name.endswith((".xml", ".xhtml", ".opf", ".ncx")):
                             ElementTree.fromstring(archive.read(name))
                     toc = archive.read("OEBPS/toc.xhtml").decode()
-                    self.assertIn("回声" if mode == "auto" else "正文", toc)
+                    self.assertIn(">第二章</a>" if mode == "auto" else ">正文</a>", toc)
+                    self.assertNotIn("回声", toc)
                     body = b"".join(archive.read(name) for name in archive.namelist()
                                     if "section-" in name).decode()
                     self.assertIn("第二章 回声", body)
@@ -82,10 +127,45 @@ class ConversionTests(unittest.TestCase):
         epub = build_book(draft, "江上", "", "classic", "auto", "epub")
         with ZipFile(BytesIO(epub)) as archive:
             toc = archive.read("OEBPS/toc.xhtml")
-            for index, label in enumerate(labels, 1):
-                self.assertIn(label.encode(), toc)
+            for index, (label, heading) in enumerate(zip(("第一卷", "第一章", "后记"), labels), 1):
+                self.assertIn(f">{label}</a>".encode(), toc)
                 section = archive.read(f"OEBPS/section-{index:04d}.xhtml")
-                self.assertIn(label.encode(), section)
+                self.assertIn(heading.encode(), section)
+
+    def test_text_and_epub_navigation_includes_all_section_markers(self):
+        labels = ["第一章", "第二节", "第三幕", "第四场", "Act II", "Scene 3", "后记"]
+        labels += [f"第{i}回" for i in range(8, 24)]
+        draft = analyze("\n".join(f"{label} 私有标题{i}\n正文。" for i, label in enumerate(labels)).encode(), "test.txt")
+        self.assertEqual(len(labels), draft.chapter_count)
+        epub = build_book(draft, "样书", "作者", "classic", "auto", "epub")
+        imported = BytesIO()
+        with ZipFile(BytesIO(epub)) as archive:
+            nav = ElementTree.fromstring(archive.read("OEBPS/toc.xhtml"))
+            links = nav.findall('.//{*}nav[@id="toc"]//{*}a')
+            self.assertEqual(labels, [link.text for link in links])
+            ncx = ElementTree.fromstring(archive.read("OEBPS/toc.ncx"))
+            self.assertEqual(labels, [label.text for label in ncx.findall(".//{*}navLabel/{*}text")])
+            for index, link in enumerate(links):
+                self.assertIn(f"私有标题{index}".encode(), archive.read("OEBPS/" + link.get("href")))
+            with ZipFile(imported, "w") as rewritten:
+                for entry in archive.infolist():
+                    content = archive.read(entry)
+                    if entry.filename == "OEBPS/section-0003.xhtml":
+                        content = content.replace(b"<h2>", b"<h3>").replace(b"</h2>", b"</h3>")
+                    rewritten.writestr(entry, content)
+        mobi = build_book(draft, "样书", "作者", "classic", "auto", "mobi")
+        for exported in (mobi, epub_to_mobi(imported.getvalue(), "样书")):
+            contents, _, _ = mobi_contents(exported)
+            self.assertEqual(labels, [label for _, _, label in contents])
+
+    def test_mobi_navigation_spans_multiple_index_and_label_records(self):
+        expected = [f"第{i}幕" for i in range(1, 7001)]
+        draft = analyze("\n".join(f"{label} 标题\n正文。" for label in expected).encode(), "sample.txt")
+        data = build_book(draft, "长篇", "作者", "classic", "auto", "mobi")
+        contents, groups, labels = mobi_contents(data)
+        self.assertGreater(groups, 1)
+        self.assertGreater(labels, 1)
+        self.assertEqual(expected, [label for _, _, label in contents])
 
     def test_mobi_container_metadata_and_chapter_positions(self):
         long_text = MANUSCRIPT + "落雨了，江面上有一道灯。" * 800
@@ -133,6 +213,13 @@ class ConversionTests(unittest.TestCase):
         self.assertGreaterEqual(len(offsets_in_toc), 2)
         for offset in offsets_in_toc:
             self.assertEqual(b"<", body[int(offset):int(offset) + 1])
+        contents, _, _ = mobi_contents(data)
+        self.assertEqual(["第一章", "第二章"], [label for _, _, label in contents])
+        self.assertEqual([int(offset) for offset in offsets_in_toc], [offset for offset, _, _ in contents])
+        ends = [start for start, _, _ in contents[1:]] + [body.index(b"</body>")]
+        for (start, span, label), stop in zip(contents, ends):
+            self.assertTrue(body[start:].startswith(f'<h2 align="center">{label} '.encode()))
+            self.assertEqual(stop, start + span)
         self.assertIn("　　湖面有雾".encode(), body)
         self.assertNotIn("　　　　湖面有雾".encode(), body)
         self.assertIn("落雨了，江面上有一道灯。".encode() * 800, body)
