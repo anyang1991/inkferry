@@ -789,7 +789,7 @@ async function checkTransferOnce() {
   }
 }
 
-async function hasFontDirectory(file, offset, allowCff) {
+async function hasFontDirectory(file, offset, allowCff, collectionHeaderEnd = 0) {
   const headerEnd = offset + 12;
   if (headerEnd > file.size) return false;
   const header = new DataView(await file.slice(offset, headerEnd).arrayBuffer());
@@ -800,17 +800,47 @@ async function hasFontDirectory(file, offset, allowCff) {
   if ((!trueType && !cff) || directoryEnd > file.size) return false;
 
   const records = new DataView(await file.slice(headerEnd, directoryEnd).arrayBuffer());
-  const required = new Set([0x636d6170, 0x68656164, 0x6e616d65]); // cmap, head, name
+  const cmapTag = 0x636d6170;
+  const headTag = 0x68656164;
+  const nameTag = 0x6e616d65;
+  const required = new Map([[cmapTag, 4], [headTag, 54], [nameTag, 6]]);
+  const tables = new Map();
   for (let entry = 0; entry < records.byteLength; entry += 16) {
+    const tag = records.getUint32(entry);
     const tableOffset = records.getUint32(entry + 8);
     const length = records.getUint32(entry + 12);
     const tableEnd = tableOffset + length;
     if (tableEnd > file.size) return false;
+    if (required.has(tag)) {
+      if (length < required.get(tag) || tables.has(tag)) return false;
+      tables.set(tag, { offset: tableOffset, length });
+    }
     if (length === 0) continue;
-    if (tableOffset < directoryEnd && tableEnd > offset) return false;
-    required.delete(records.getUint32(entry));
+    if (tableOffset < collectionHeaderEnd || (tableOffset < directoryEnd && tableEnd > offset)) return false;
   }
-  return required.size === 0;
+  if (tables.size !== required.size) return false;
+
+  const readTableHeader = async (tag) => {
+    const start = tables.get(tag).offset;
+    return new DataView(await file.slice(start, start + required.get(tag)).arrayBuffer());
+  };
+  const [cmap, head, name] = await Promise.all([cmapTag, headTag, nameTag].map(readTableHeader));
+  const cmapCount = cmap.getUint16(2);
+  const cmapDirectorySize = 4 + cmapCount * 8;
+  const cmapTable = tables.get(cmapTag);
+  if (head.getUint32(12) !== 0x5f0f3cf5 || cmap.getUint16(0) !== 0 ||
+      cmapCount === 0 || cmapDirectorySize > cmapTable.length) return false;
+  const encodings = new DataView(await file.slice(cmapTable.offset + 4, cmapTable.offset + cmapDirectorySize).arrayBuffer());
+  for (let entry = 0; entry < encodings.byteLength; entry += 8) {
+    const subtable = encodings.getUint32(entry + 4);
+    if (subtable < cmapDirectorySize || subtable + 4 > cmapTable.length) return false;
+  }
+
+  const nameVersion = name.getUint16(0);
+  const nameCount = name.getUint16(2);
+  const stringOffset = name.getUint16(4);
+  return nameVersion <= 1 && nameCount > 0 &&
+    stringOffset >= 6 + nameCount * 12 + nameVersion * 2 && stringOffset < tables.get(nameTag).length;
 }
 
 async function hasFontStructure(file, extension) {
@@ -828,7 +858,7 @@ async function hasFontStructure(file, extension) {
     const offsets = new DataView(await file.slice(start, Math.min(start + 4096, offsetsEnd)).arrayBuffer());
     for (let entry = 0; entry < offsets.byteLength; entry += 4) {
       const offset = offsets.getUint32(entry);
-      if (offset < headerEnd || !await hasFontDirectory(file, offset, true)) return false;
+      if (offset < headerEnd || !await hasFontDirectory(file, offset, true, headerEnd)) return false;
     }
   }
   return true;
@@ -852,10 +882,10 @@ async function showFontGuide(file, extension) {
 async function analyzeFile(file) {
   if (!file || state.analyzing || state.converting || state.sending) return;
   setLiveMessage(dom.uploadError, "");
+  setLiveMessage(dom.uploadHint, "");
   setLiveMessage(dom.fontStatus, "");
   const font = /\.(ttf|otf|ttc)$/i.exec(file.name);
   if (font) {
-    setLiveMessage(dom.uploadHint, "");
     state.analyzing = true;
     renderSendTarget();
     try {
