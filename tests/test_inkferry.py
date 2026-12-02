@@ -167,6 +167,50 @@ class ConversionTests(unittest.TestCase):
         self.assertGreater(labels, 1)
         self.assertEqual(expected, [label for _, _, label in contents])
 
+    def test_epub_continuation_does_not_create_an_extra_mobi_chapter(self):
+        source = ("第一节 开场\n\n" + "这一段属于第一节。\n\n" * 950
+                  + "续页里的句子。\n\n第二幕 收尾\n\n这是结尾。")
+        draft = analyze(source.encode(), "测试.txt")
+        epub = build_book(draft, "样书", "作者", "classic", "auto", "epub")
+        with ZipFile(BytesIO(epub)) as archive:
+            self.assertIn("续页里的句子。".encode(), archive.read("OEBPS/section-0002.xhtml"))
+        mobi = epub_to_mobi(epub, "样书")
+        self.assertEqual(["第一节", "第二幕"], [label for _, _, label in mobi_contents(mobi)[0]])
+        self.assertIn("续页里的句子。".encode(), mobi)
+
+    def test_epub_navigation_links_to_multiple_anchors_in_one_file(self):
+        container = '<container><rootfiles><rootfile full-path="Book/package.opf" /></rootfiles></container>'
+        body = ('<html><body><p id="a">这里是第一幕正文。</p>'
+                '<p id="乙">这里是第二节正文。</p><h3>第三回 附录</h3><p>附录正文。</p></body></html>')
+        nav = (f'<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc">'
+               f'<ol><li><a href="Text/body.xhtml#a">第一幕 幕名</a></li>'
+               f'<li><a href="Text/body.xhtml#{quote("乙")}">第二节 节名</a></li></ol></nav></body></html>')
+        ncx = ('<!DOCTYPE ncx SYSTEM "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">'
+               '<ncx><navMap><navPoint><navLabel><text>第一幕 幕名</text></navLabel>'
+               '<content src="Text/body.xhtml#a" /><navPoint><navLabel><text>第二节 节名</text></navLabel>'
+               '<content src="Text/body.xhtml#乙" /></navPoint></navPoint></navMap></ncx>')
+        for manifest, spine, name, directory in (
+            ('<item id="toc" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav" />',
+             '<spine>', 'toc.xhtml', nav),
+            ('<item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml" />',
+             '<spine toc="toc">', 'toc.ncx', ncx),
+        ):
+            with self.subTest(directory=name):
+                data = BytesIO()
+                with ZipFile(data, "w") as archive:
+                    archive.writestr("mimetype", "application/epub+zip")
+                    archive.writestr("META-INF/container.xml", container)
+                    archive.writestr("Book/package.opf",
+                                     f'<package><metadata><title>测试</title></metadata><manifest>{manifest}'
+                                     '<item id="body" href="Text/body.xhtml" media-type="application/xhtml+xml" />'
+                                     f'</manifest>{spine}<itemref idref="body" /></spine></package>')
+                    archive.writestr(f"Book/{name}", directory)
+                    archive.writestr("Book/Text/body.xhtml", body)
+                mobi = epub_to_mobi(data.getvalue(), "测试")
+                self.assertEqual(["第一幕", "第二节", "第三回"], [label for _, _, label in mobi_contents(mobi)[0]])
+                self.assertTrue(all(text.encode() in mobi for text in
+                                    ("这里是第一幕正文。", "这里是第二节正文。", "附录正文。")))
+
     def test_mobi_container_metadata_and_chapter_positions(self):
         long_text = MANUSCRIPT + "落雨了，江面上有一道灯。" * 800
         draft = analyze(long_text.encode(), "渡口.txt")
