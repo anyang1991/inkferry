@@ -26,7 +26,7 @@ from epub_to_mobi import epub_to_mobi
 
 ROOT = Path(__file__).resolve().parent
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else ROOT
-MAX_UPLOAD = 20 * 1024 * 1024
+MAX_UPLOAD = 50 * 1024 * 1024
 DRAFT_BUDGET = 40 * 1024 * 1024
 BOOK_BUDGET = 96 * 1024 * 1024
 BOOK_LIMIT = 32

@@ -898,14 +898,13 @@ async function analyzeFile(file) {
   renderSendTarget();
 
   try {
-    const buffer = await file.arrayBuffer();
     const result = await requestJson(isTxt ? "/api/analyze" : "/api/books", {
       method: "POST",
       headers: {
         "X-Filename": encodeURIComponent(file.name),
         "X-Encoding": dom.encodingSelect.value
       },
-      body: buffer
+      body: file
     });
     dom.draftTitle.textContent = isTxt ? "书稿与排版" : "已导入电子书";
     dom.draftStats.hidden = !isTxt;
