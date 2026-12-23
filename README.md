@@ -54,10 +54,14 @@ python -m pip install PyInstaller
 ./build.ps1
 ```
 
-生成的 `dist/InkFerry-Windows.zip` 包含可执行文件、使用说明和 Python 许可证。
+生成的 `dist/InkFerry-Windows.zip` 包含可执行文件、使用说明、雁书和 Python 的许可证。
 
 Android 构建需要 JDK 17 或更新版、Python 3.13、Android SDK 35 和 Build Tools 35.0.0。在 Windows 上运行 `./build-android.ps1`，在 `dist` 生成调试签名的 ARM64 手机和 x86‑64 模拟器 APK。脚本会在临时目录构建，支持原项目路径包含中文。
 
 ## 参考
 
 [KAF CLI](https://github.com/ystyle/kaf-cli) 的中文 TXT 工作流、[KAF WiFi](https://github.com/ystyle/kaf-wifi) 的 Kindle 浏览器取书方式和 [send2ereader](https://github.com/daniel-j/send2ereader) 的短码配对提供了设计参考。雁书独立实现这些功能，MOBI 容器参考了 [MobileRead 格式文档](https://wiki.mobileread.com/wiki/MOBI)。
+
+## 许可证
+
+雁书的原创代码和文档采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)。Python、Chaquopy 等第三方组件沿用各自的许可证。

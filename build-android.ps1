@@ -23,6 +23,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $project "app/build.gradle") -Destination $app
     Copy-Item -LiteralPath (Join-Path $project "app/src") -Destination $app -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "LICENSE") -Destination (Join-Path $app "src/main/assets/licenses/InkFerry.txt")
 
     if (!$Gradle) {
         Copy-Item -LiteralPath (Join-Path $project "gradle") -Destination $android -Recurse

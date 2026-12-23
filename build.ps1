@@ -36,6 +36,7 @@ $bundle = Join-Path $OutputDirectory "InkFerry-Windows.zip"
 Compress-Archive -LiteralPath @(
     (Join-Path $binaryDirectory "InkFerry.exe"),
     (Join-Path $PSScriptRoot "README.md"),
+    (Join-Path $PSScriptRoot "LICENSE"),
     $licenseCopy
 ) -DestinationPath $bundle -Force
 Write-Output $bundle
